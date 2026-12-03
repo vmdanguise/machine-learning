@@ -24,8 +24,17 @@ scripts/
   entrenar_cnn.py       entrenamiento de la CNN (fases busqueda, semillas, posthoc)
   estilo_graficos.py    paleta y estilo común de todas las figuras
 resultados/etapaN/     figuras, tablas CSV y metadatos de cada etapa
-informe/               informe en LaTeX y PDF final (Informe_Final_TP_Epilepsia.pdf)
+paper/                 artículo entregable en LaTeX y PDF (Paper_TP_Epilepsia.pdf)
+informe/               informe completo en LaTeX y PDF (Informe_Final_TP_Epilepsia.pdf), material complementario
+presentacion/          presentación de 15 diapositivas y el script que la genera
 ```
+
+## Entregable
+
+La consigna pide un artículo científico. El entregable es
+[`paper/Paper_TP_Epilepsia.pdf`](paper/Paper_TP_Epilepsia.pdf) (9 páginas), con las secciones pedidas: resumen,
+introducción, materiales y métodos, resultados, discusión, conclusiones y referencias. El informe completo
+(92 páginas, con el desarrollo matemático y todas las tablas) queda como material complementario.
 
 ## Datos
 
@@ -66,6 +75,17 @@ python -m venv .venv
 `entrenar_cnn.py` saltea las corridas que ya tienen resultado guardado, así que se puede cortar y reanudar.
 
 Entorno usado: Python 3.12.10, CPU AMD Ryzen 7 5700U, 21,8 GB de RAM, sin GPU.
+
+## Paper
+
+Desde `paper/`: `pdflatex paper`, `biber paper`, `pdflatex paper` dos veces, y copiar `paper.pdf` como
+`Paper_TP_Epilepsia.pdf`. Usa las figuras de `informe/figuras/` y la bibliografía `informe/referencias.bib`, así que
+para Overleaf hay que subir el proyecto con las carpetas `paper/` e `informe/`.
+
+## Presentación
+
+`python presentacion\generar_presentacion.py` (requiere `python-pptx`) genera
+`presentacion/Presentacion_TP_Epilepsia.pptx`, con notas del orador en cada diapositiva.
 
 ## Informe
 

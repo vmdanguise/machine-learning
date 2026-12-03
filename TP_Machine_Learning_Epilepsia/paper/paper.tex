@@ -1,0 +1,530 @@
+% Paper del TP final de Machine Learning — Maestría en IA, Universidad de Palermo
+% Versión en formato de artículo científico, según la consigna. El informe completo está en ../informe/.
+% Compilar desde esta carpeta: pdflatex paper, biber paper, pdflatex paper, pdflatex paper
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla,es-nodecimaldot,es-noshorthands]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb,mathtools,bm}
+\usepackage{dsfont}
+\usepackage{graphicx}
+\usepackage{booktabs,multirow}
+\usepackage{xcolor}
+\definecolor{tinta}{HTML}{2B2D42}
+\definecolor{azultp}{HTML}{2E5EAA}
+\usepackage{caption}
+\captionsetup{font=small, labelfont={bf,color=azultp}, labelsep=period, margin=0.3cm}
+\usepackage{csquotes}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries\color{tinta}}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{tinta}}{\thesubsection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.2em}{0.5em}
+\titlespacing*{\subsection}{0pt}{0.9em}{0.3em}
+\usepackage[backend=biber,style=authoryear,maxcitenames=2,uniquelist=false]{biblatex}
+\addbibresource{../informe/referencias.bib}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../informe/figuras/}}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\vx}{\mathbf{x}}
+\newcommand{\vw}{\mathbf{w}}
+\newcommand{\vth}{\boldsymbol{\theta}}
+
+\title{\bfseries\color{tinta}Detección automática de crisis epilépticas en EEG:\\[1mm]
+\Large modelos convexos, red convolucional y umbral de Neyman-Pearson\\
+evaluados en pacientes nuevos}
+\author{Vicente Matias Danguise\\[1mm]
+\small Maestría en Inteligencia Artificial — Universidad de Palermo\\
+\small Machine Learning — Prof. Ing. Marcelo Bozunovsky — Trabajo práctico final}
+\date{Diciembre de 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Revisar a mano días de electroencefalograma (EEG) para encontrar crisis epilépticas es lento, y las crisis
+ocupan menos del 0,4~\% del registro. Este trabajo plantea la detección automática como un problema de clasificación
+binaria por ventanas de 4~s y pregunta qué modelo detecta más crisis \emph{con pocas falsas alarmas} en pacientes que
+no se usaron para entrenar. Se usan dos bases públicas: Bonn (500 segmentos de un canal) y CHB-MIT (6 pacientes,
+223~h de 18 canales y 34 crisis). Los atributos salen de la transformada de Fourier: potencia por banda con el método de
+Welch para regresión logística y SVM, y espectrogramas para una red convolucional (CNN). Una calibración por paciente,
+deducida de un modelo multiplicativo de la señal, resta la mediana de cada atributo. El umbral de decisión se fija con el
+lema de Neyman-Pearson para una tasa de falsos positivos dada. La CNN se entrena con seis optimizadores, tres tasas de
+aprendizaje y cinco semillas. En Bonn, la regresión logística alcanza 97,4~\% de exactitud en tres clases y el SVM RBF,
+98,4~\%. En CHB-MIT la calibración sube el AUC de la logística de 0,80 a 0,93 en pacientes nuevos. En los dos pacientes
+de prueba, la CNN detecta 11 de 14 crisis con 1,36 falsas alarmas por hora y 11~s de latencia mediana, contra 7 de 14 de
+la logística calibrada, a pesar de tener menor AUC; con un umbral más estricto detecta 10 de 14 con una falsa alarma
+cada 5~h. En la comparativa de optimizadores pesó más la tasa de aprendizaje que el algoritmo. Para un detector de crisis,
+el AUC no es la métrica adecuada: importa la sensibilidad con muy pocas falsas alarmas.
+
+\medskip
+\noindent\textbf{Palabras clave:} epilepsia, EEG, transformada de Fourier, regresión logística, SVM, redes
+convolucionales, Neyman-Pearson, optimizadores.
+\end{abstract}
+
+% =====================================================================================================
+\section{Introducción}
+
+La epilepsia afecta a unos 50 millones de personas \parencite{who2024}. Una crisis es un episodio transitorio de
+actividad neuronal excesiva o sincrónica \parencite{fisher2014}, y esa sincronía la hace visible en el EEG como una
+oscilación de gran amplitud y frecuencia definida. En una unidad de monitoreo se registra a los pacientes durante días
+para capturar sus crisis, y revisar ese volumen lleva horas de un especialista. Un detector automático que marque los
+momentos sospechosos sirve para acortar la revisión y para avisar al personal mientras la crisis ocurre.
+
+Separar una crisis típica de la actividad normal no es lo difícil. Lo difícil es hacerlo con \emph{muy pocas falsas
+alarmas} y \emph{en un paciente que el modelo no vio}. Con 900 ventanas de 4~s por hora, una especificidad de 99~\%
+produce 9 falsas alarmas por hora, inaceptables en la clínica. Además, el EEG de cada persona es distinto: cambian la
+amplitud, las frecuencias dominantes y la forma de las crisis.
+
+\paragraph{Pregunta.} Dado el EEG de un paciente nuevo, dividido en ventanas de 4~s, ¿qué modelo y qué regla de decisión
+detectan la mayor cantidad de crisis con una tasa de falsas alarmas acotada, y con qué demora? Formalmente, se aprende
+un puntaje $s(\mathbf{X})$ por ventana y se decide $\hat y = \mathds{1}[s(\mathbf{X}) > \tau]$, con $\tau$ elegido para
+que la tasa de falsos positivos no supere un nivel $\alpha$.
+
+\paragraph{Aportes.} (i) Una calibración por paciente de una línea, deducida de un modelo de la señal, que sube el AUC
+de la regresión logística de 0,80 a 0,93 en pacientes nuevos. (ii) Una comparación entre modelos convexos y una CNN con
+métricas clínicas (crisis detectadas, falsas alarmas por hora, latencia), que muestra que el modelo con menor AUC es el
+mejor detector. (iii) Una comparativa de seis optimizadores con cinco semillas y pruebas estadísticas, en la que la tasa
+de aprendizaje explica la mayor parte de las diferencias. (iv) La verificación numérica de resultados vistos en clase:
+unicidad del óptimo en un problema convexo, mínimos múltiples en uno no convexo y condiciones KKT en el SVM.
+
+% =====================================================================================================
+\section{Materiales y métodos}
+
+\subsection{Datos}
+
+\paragraph{Bonn} \parencite{andrzejak2001}. Cinco conjuntos (A a E) de 100 segmentos de un canal, de 23,6~s a
+173,61~Hz, revisados a mano para excluir artefactos. Se agrupan en tres clases: sano (A, B: voluntarios con ojos
+abiertos y cerrados), interictal (C, D: pacientes fuera de crisis) e ictal (E: durante la crisis). Es una base chica,
+limpia y balanceada. Sirve para estudiar el espectro de las crisis y para un problema de tres clases, pero no identifica
+a los pacientes.
+
+\paragraph{CHB-MIT} \parencite{shoeb2009,guttag2010}, distribuida por PhysioNet \parencite{goldberger2000} con licencia
+ODC-By~1.0. EEG de superficie de niños con epilepsia refractaria, a 256~Hz, en montaje bipolar 10-20, con inicio y fin de
+cada crisis anotados por especialistas. Se usan 6 pacientes (chb01, 02, 03, 05, 08 y 10), 200 archivos EDF verificados
+con las sumas SHA-256 publicadas y los 18 canales bipolares comunes a todos. Son 222,8~h y 34 crisis, que ocupan el
+0,366~\% del tiempo: hay unas 280 ventanas sin crisis por cada ventana con crisis.
+
+\subsection{Modelo de la señal y calibración por paciente}
+
+Se modela cada canal $c$ del paciente $p$ como
+\begin{equation}
+  x_c(t) = g_{p,c}\big[\, b_c(t) + \mathds{1}_{\mathcal{C}}(t)\, s_c(t) \,\big] + a_c(t) + \eta_c(t),
+  \label{eq:modelo}
+\end{equation}
+donde $b_c$ es la actividad de fondo, $s_c$ la descarga rítmica de la crisis (fundamental $f_0$ de 3 a 8~Hz y
+armónicos), $\mathds{1}_{\mathcal{C}}$ indica los intervalos con crisis, $g_{p,c}$ es una ganancia propia del paciente y
+del canal (cráneo, electrodos, edad), y $a_c, \eta_c$ son artefactos y ruido. Si las componentes son independientes, los
+espectros se suman, y la potencia en una banda $\mathcal{B}$ cumple
+\begin{equation}
+  \log P_{c,\mathcal{B}} = 2\log g_{p,c} + \log\!\big(P_{b,c,\mathcal{B}} + \mathds{1}_{\mathcal{C}}\,P_{s,c,\mathcal{B}}\big).
+\end{equation}
+De ahí salen tres decisiones de diseño. La crisis \emph{suma} potencia en las bandas de $f_0$, así que la potencia por
+banda es un atributo natural. La banda que más cambia depende del paciente, así que hay que combinar bandas y canales.
+Y la ganancia es un término aditivo constante en escala logarítmica, que se elimina restando a cada atributo $j$ su
+mediana sobre todas las ventanas del paciente:
+\begin{equation}
+  \tilde x_{t,j} = x_{t,j} - \operatorname{mediana}_{u \in \text{paciente}(t)}\, x_{u,j}.
+  \label{eq:calibracion}
+\end{equation}
+Como las crisis son menos del 1~\% del tiempo, la mediana estima el nivel basal. La calibración no usa etiquetas: equivale
+a registrar al paciente un tiempo antes de usar el detector.
+
+\subsection{Procesamiento y atributos}
+
+En Bonn se aplica un pasabajos Butterworth de orden 4 en 40~Hz, de fase cero. En CHB-MIT, un pasabanda Butterworth de
+orden 4 entre 0,5 y 40~Hz, de fase cero, sobre el registro completo. Luego se corta en ventanas de 4~s sin solapamiento.
+Una ventana es \emph{ictal} si está contenida en una crisis anotada, \emph{sin crisis} si no la toca y \emph{de borde} si
+la toca en parte. Las de borde (49) no se usan para entrenar ni para las métricas por ventana. Resultan 200\,563 ventanas,
+711 ictales.
+
+Para cada ventana y canal se calcula la transformada de Fourier de tiempo corto con ventana de Hann de 1~s y salto de
+0,5~s, y se guarda $\log_{10}$ de la potencia de 1 a 40~Hz. El resultado es un tensor de $18 \times 40 \times 7$
+(canales $\times$ frecuencias $\times$ tiempo), que es la entrada de la CNN. El promedio de los 7 cuadros es el
+estimador de Welch \parencite{welch1967} de la densidad espectral. Integrándolo en las 5 bandas clínicas (delta 0,5--4,
+theta 4--8, alfa 8--13, beta 13--30 y gamma 30--40~Hz) se obtienen 90 atributos de log-potencia, la entrada de los modelos
+convexos. En Bonn se usan 20 bandas de 2~Hz entre 0,5 y 40~Hz. La Figura~\ref{fig:pipeline} resume el proceso.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+  caja/.style={draw=azultp, fill=azultp!8, rounded corners=2pt, align=center, font=\footnotesize,
+               minimum height=1.1cm, text width=2.15cm},
+  flecha/.style={-{Stealth[length=2mm]}, thick, color=tinta!70}]
+  \node[caja] (a) {EEG 18 canales\\256~Hz};
+  \node[caja, right=0.35cm of a] (b) {Filtro\\0,5--40~Hz\\ventanas 4~s};
+  \node[caja, right=0.35cm of b] (c) {STFT\\$18\times40\times7$};
+  \node[caja, right=0.35cm of c] (d) {Calibración\\por paciente\\(mediana)};
+  \node[caja, right=0.35cm of d, yshift=0.75cm] (e1) {Welch, 90 atrib.\\$\to$ logística\\y SVM};
+  \node[caja, right=0.35cm of d, yshift=-0.75cm] (e2) {Espectrograma\\$\to$ CNN};
+  \node[caja, right=0.35cm of e1, yshift=-0.75cm, text width=2.5cm] (f) {Suavizado 12~s\\umbral de\\\mbox{Neyman-Pearson}};
+  \draw[flecha] (a) -- (b); \draw[flecha] (b) -- (c); \draw[flecha] (c) -- (d);
+  \draw[flecha] (d.east) -- (e1.west); \draw[flecha] (d.east) -- (e2.west);
+  \draw[flecha] (e1.east) -- (f.west); \draw[flecha] (e2.east) -- (f.west);
+\end{tikzpicture}
+\caption{Flujo de procesamiento en CHB-MIT. La salida final es una alarma por ventana.}
+\label{fig:pipeline}
+\end{figure}
+
+\subsection{Modelos}
+
+\paragraph{Regresión logística.} Modela $P(y=1\mid\vx) = \sigma(\vw^\top\vx + b)$ y se entrena minimizando la entropía
+cruzada con penalización L2. La pérdida es \emph{fuertemente convexa}: todo mínimo local es global y la solución no
+depende del punto inicial \parencite{boyd2004}. Sus coeficientes indican qué bandas usa el modelo. En Bonn se usa la
+versión multinomial con softmax para las tres clases.
+
+\paragraph{SVM} \parencite{cortes1995}. Minimiza $\tfrac12\lVert\vw\rVert^2 + C\sum_i \max(0, 1 - y_i(\vw^\top\vx_i+b))$,
+también convexo. Su dual es un problema cuadrático con restricciones $0 \le \alpha_i \le C$, $\sum_i\alpha_i y_i = 0$,
+cuya solución cumple las condiciones de Karush-Kuhn-Tucker (KKT): solo los vectores soporte tienen $\alpha_i > 0$. En
+Bonn se usan el núcleo lineal y el RBF; en CHB-MIT, el lineal.
+
+\paragraph{Red convolucional.} Tres bloques convolucionales (32, 64 y 64 filtros de $5\times3$ y $3\times3$, con
+normalización por lotes \parencite{ioffe2015}, ReLU y \emph{max pooling} en frecuencia), promedio global, \emph{dropout}
+de 0,3 y una salida lineal: 64\,481 parámetros. Los 18 canales del EEG son los canales de entrada y el plano
+frecuencia--tiempo es la imagen. La convolución es equivariante a desplazamientos en frecuencia: el mismo filtro
+reconoce una descarga aunque su $f_0$ cambie entre pacientes. Se entrena con entropía cruzada binaria, que ya no es
+convexa en los pesos. Por eso el resultado depende de la semilla, del optimizador y de la tasa de aprendizaje.
+
+\paragraph{Por qué estos modelos.} Los modelos convexos son la línea de base natural: tienen pocos parámetros
+(91 en CHB-MIT), un óptimo único y coeficientes interpretables, y trabajan sobre atributos que el modelo de la
+señal~\eqref{eq:modelo} justifica. La CNN puede aprender la \emph{forma} espectro-temporal de la crisis, no solo cuánta
+potencia hay, a costa de un entrenamiento no convexo y de necesitar más datos. Se la mantuvo chica porque el
+entrenamiento tiene solo 13 crisis.
+
+\subsection{Optimizadores y diseño experimental de la CNN}
+
+Se comparan SGD, Momentum \parencite{polyak1964}, Nesterov \parencite{nesterov1983,sutskever2013}, RMSprop
+\parencite{tieleman2012}, Adam \parencite{kingma2015} y AdamW \parencite{loshchilov2019}. Cada uno usa tres tasas de
+aprendizaje separadas por un factor de 3 alrededor de su escala habitual (SGD: 0,03 a 0,3; Momentum y Nesterov: 0,003 a
+0,03, que dan los mismos pasos efectivos que SGD; adaptativos: $3\times10^{-4}$ a $3\times10^{-3}$). En cada una de las
+30 épocas se usan las 403 ventanas ictales de entrenamiento y 4030 sin crisis tomadas al azar, en lotes de 64. Después de
+cada época se mide el AUC en el paciente de validación y se guarda la mejor época.
+
+El protocolo, fijado antes de mirar la prueba, es: (1) para cada optimizador, elegir la tasa con mayor AUC de validación
+(semilla 0); (2) repetir con 5 semillas y comparar el AUC de prueba contra el mejor con el test de Mann-Whitney y
+corrección de Bonferroni ($p < 0{,}01$); (3) elegir como modelo final el optimizador y la semilla con mayor AUC de
+validación y evaluarlo con métricas clínicas. Después de ver la prueba se agregó un experimento \emph{exploratorio}: cada
+optimizador con la tasa más alta de su grilla y 5 semillas. Son 62 corridas de unos 92~s cada una, en CPU.
+
+\subsection{Umbral de Neyman-Pearson}
+
+Con clases tan desbalanceadas, el umbral no se elige maximizando la exactitud sino resolviendo
+\begin{equation}
+  \max_\tau\; P_D(\tau) \quad\text{sujeto a}\quad P_{FA}(\tau) \le \alpha .
+\end{equation}
+Con un multiplicador de Lagrange $\lambda$, el lema de Neyman-Pearson \parencite{neyman1933} da como solución comparar la
+razón de verosimilitud con un umbral, y $\lambda$ resulta ser la pendiente de la curva ROC en el punto de operación:
+cuántas detecciones se ganan por cada falso positivo adicional. En la práctica, $\tau$ es el cuantil $1-\alpha$ del
+puntaje en las ventanas sin crisis de un conjunto que no se evalúa. En su versión discreta el problema es un programa
+lineal, cuyo óptimo está en un vértice del poliedro factible \parencite{dantzig1963}. Se usa $\alpha = 10^{-3}$, del
+orden de una ventana falsa por hora. Antes de umbralizar, el puntaje se promedia con las dos ventanas anteriores
+(suavizado causal de 12~s).
+
+\subsection{Particiones y métricas}
+
+Las ventanas consecutivas de un registro están muy correlacionadas; mezclarlas al azar entre entrenamiento y prueba
+inflaría las métricas. Por eso en CHB-MIT todas las particiones son \emph{por paciente}:
+\begin{itemize}
+  \item \textbf{Dejar un paciente fuera (LOPO)}, 6 particiones, para los modelos convexos.
+  \item \textbf{Partición fija} para la CNN, donde 6 particiones con 6 optimizadores, 3 tasas y 5 semillas serían
+        demasiado costosas sin GPU: entrenamiento chb02, chb05 y chb08 (13 crisis); validación chb01 (7 crisis; elige
+        tasa, época y umbral); prueba chb03 y chb10 (14 crisis, 87,8~h sin crisis), que se evalúa una sola vez. Los
+        modelos convexos también se evalúan en esta partición para comparar.
+\end{itemize}
+En Bonn se usa validación cruzada estratificada de 10 particiones repetida 5 veces.
+
+Se informan sensibilidad, especificidad, matriz de confusión, curva ROC y AUC por ventana \parencite{fawcett2006}. Como lo
+que le importa al médico son los eventos, se agregan métricas clínicas: \textbf{crisis detectadas} (al menos una ventana
+positiva dentro de la crisis), \textbf{falsas alarmas por hora} (FA/h; una racha de ventanas positivas fuera de una crisis
+es una alarma) y \textbf{latencia} desde el inicio anotado hasta el final de la primera ventana positiva.
+
+\subsection{Implementación}
+
+Todo el código es propio, en Python: MNE para leer los EDF, SciPy para el filtrado y la STFT, scikit-learn para los
+modelos convexos y PyTorch para la CNN. Cuatro notebooks (uno por etapa) y cuatro scripts generan todas las tablas y
+figuras. Los pasos para reproducir están en el apéndice del informe completo.
+
+% =====================================================================================================
+\section{Resultados}
+
+\subsection{La firma espectral de la crisis}
+
+En Bonn, el conjunto ictal tiene entre 10 y 100 veces más potencia que los demás entre 3 y 25~Hz, con máximo cerca de
+6~Hz, y la banda dominante pasa a ser theta (40,5~\% de la potencia, contra 60--67~\% de delta en los interictales). En
+CHB-MIT la potencia sube durante la crisis en todos los pacientes y bandas, entre 2 y 50 veces, pero la banda de mayor
+aumento cambia: delta en chb01 y chb08, alfa y beta en chb05 y chb10 (Figura~\ref{fig:bandas}). Además, el nivel basal
+de un paciente puede ser parecido al nivel con crisis de otro, lo que motiva la calibración~\eqref{eq:calibracion}.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.92\textwidth]{etapa2/potencia_bandas_por_paciente.png}
+  \caption{CHB-MIT: $\log_{10}$ de la potencia por banda, promedio de los 18 canales, en ventanas sin crisis (azul) y con
+           crisis (rojo), por paciente.}
+  \label{fig:bandas}
+\end{figure}
+
+\subsection{Modelos convexos}
+
+\paragraph{Bonn.} Con solo 20 atributos espectrales, los tres modelos superan el 97~\% de exactitud en tres clases
+(Tabla~\ref{tab:bonn}). Los errores se concentran entre interictal e ictal; un segmento sano casi nunca se confunde con
+uno ictal. Estos valores son optimistas, porque Bonn no permite separar por paciente.
+
+\begin{table}[ht]
+\centering
+\caption{Bonn, 3 clases: validación cruzada estratificada $10\times5$ (media $\pm$ desvío sobre 50 particiones).}
+\label{tab:bonn}
+\small
+\begin{tabular}{lccc}
+\toprule
+Modelo & Exactitud & Exactitud balanceada & $F_1$ macro \\
+\midrule
+Regresión logística & $0{,}974 \pm 0{,}018$ & $0{,}972 \pm 0{,}022$ & $0{,}972 \pm 0{,}020$ \\
+SVM lineal          & $0{,}973 \pm 0{,}020$ & $0{,}968 \pm 0{,}027$ & $0{,}970 \pm 0{,}024$ \\
+SVM RBF             & $\mathbf{0{,}984 \pm 0{,}016}$ & $\mathbf{0{,}981 \pm 0{,}019}$ & $\mathbf{0{,}982 \pm 0{,}018}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Verificación de la teoría.} En el problema binario ictal contra el resto, el descenso por gradiente con paso
+$1/L$ desde 20 puntos iniciales lejanos llega siempre al mismo óptimo ($J^* = 0{,}07699786$, distancia máxima entre
+soluciones $3\times10^{-7}$), con convergencia lineal. Un perceptrón de 2 neuronas, en cambio, termina en 8 valores
+distintos de la pérdida según la semilla, con un factor 20 entre el mejor y el peor (Figura~\ref{fig:optimalidad}). En
+el SVM lineal (E contra D) se cumplen todas las condiciones KKT a la precisión numérica: 20 vectores soporte de 200
+segmentos y una brecha primal--dual relativa de $1{,}6\times10^{-7}$.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.92\textwidth]{etapa3/optimalidad_convexo_vs_no_convexo.png}
+  \caption{Izquierda: brecha al óptimo de la regresión logística (convexa) desde 20 puntos iniciales. Derecha: pérdida
+           final de un perceptrón de 2 neuronas (no convexo) con 20 semillas.}
+  \label{fig:optimalidad}
+\end{figure}
+
+\paragraph{CHB-MIT, paciente nuevo.} En LOPO (Tabla~\ref{tab:lopo}), el umbral natural ($p = 0{,}5$) detecta las 34 crisis
+pero con 11 falsas alarmas por hora. El umbral de Neyman-Pearson las baja diez veces, a cambio de detectar el 70~\% de las
+crisis. La calibración por paciente reduce las falsas alarmas casi a la mitad con la misma sensibilidad por evento.
+Logística y SVM lineal dan resultados casi idénticos. En la partición fija, con solo tres pacientes de entrenamiento, el
+efecto de la calibración es mayor: el AUC de prueba de la logística pasa de 0,80 a 0,93 y las falsas alarmas, de 3,3 a
+1,2 por hora (Tabla~\ref{tab:final}).
+
+\begin{table}[ht]
+\centering
+\caption{CHB-MIT, dejar un paciente fuera, regresión logística. Crisis y FA/h: totales sobre los 6 pacientes; latencia:
+mediana.}
+\label{tab:lopo}
+\small
+\begin{tabular}{llcccc}
+\toprule
+Atributos & Umbral & AUC medio & Crisis & FA/h & Latencia [s] \\
+\midrule
+sin calibrar & $p = 0{,}5$      & 0,946 & 28/34 & 17,13 & 12,3 \\
+sin calibrar & Neyman-Pearson   & 0,946 & 23/34 & 2,10  & 20,0 \\
+calibrados   & $p = 0{,}5$      & 0,949 & 34/34 & 11,00 & 12,5 \\
+calibrados   & Neyman-Pearson   & 0,949 & 24/34 & \textbf{1,14} & 25,3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Comparativa de optimizadores}
+
+Las 18 corridas de la búsqueda de tasa dieron un AUC de validación entre 0,9975 y 0,9994: chb01 es un paciente
+``fácil'' y todas las redes separan sus crisis casi perfectamente. Con la tasa elegida así, SGD fue el mejor en prueba
+($0{,}976 \pm 0{,}006$) y superó a Momentum, Nesterov, Adam y AdamW en las 25 comparaciones de semillas ($p = 0{,}008$,
+significativo con Bonferroni). Pero la validación había asignado a SGD la tasa más alta de su grilla y a cuatro de los
+otros cinco, una más chica. En el experimento exploratorio con la tasa más alta para todos, SGD, RMSprop, Adam y AdamW
+quedan entre 0,970 y 0,976 sin diferencias significativas (Tabla~\ref{tab:opt} y Figura~\ref{fig:tasa}).
+
+\begin{table}[ht]
+\centering
+\caption{AUC de prueba (chb03 y chb10) de la CNN, media $\pm$ desvío sobre 5 semillas. Valor $p$: Mann-Whitney bilateral
+contra SGD. La columna de tasa alta es exploratoria (diseñada después de ver la prueba).}
+\label{tab:opt}
+\small
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{3}{c}{Tasa elegida por validación} & \multicolumn{3}{c}{Tasa más alta de la grilla} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Optimizador & $\eta$ & AUC prueba & $p$ & $\eta$ & AUC prueba & $p$ \\
+\midrule
+SGD      & 0,3              & $\mathbf{0{,}976 \pm 0{,}006}$ & ---    & 0,3              & $\mathbf{0{,}976 \pm 0{,}006}$ & ---   \\
+Momentum & 0,01             & $0{,}919 \pm 0{,}034$ & 0,008 & 0,03             & $0{,}960 \pm 0{,}007$ & 0,016 \\
+Nesterov & 0,003            & $0{,}920 \pm 0{,}039$ & 0,008 & 0,03             & $0{,}950 \pm 0{,}029$ & 0,056 \\
+RMSprop  & $3\times10^{-4}$ & $0{,}956 \pm 0{,}022$ & 0,095 & $3\times10^{-3}$ & $0{,}973 \pm 0{,}013$ & 1,000 \\
+Adam     & $3\times10^{-4}$ & $0{,}917 \pm 0{,}028$ & 0,008 & $3\times10^{-3}$ & $0{,}971 \pm 0{,}009$ & 0,310 \\
+AdamW    & $3\times10^{-4}$ & $0{,}923 \pm 0{,}033$ & 0,008 & $3\times10^{-3}$ & $0{,}970 \pm 0{,}008$ & 0,222 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.92\textwidth]{etapa4/tasa_elegida_vs_alta.png}
+  \caption{AUC de prueba de las 5 semillas de cada optimizador con la tasa elegida por validación (círculos) y con la tasa
+           más alta de la grilla (cuadrados).}
+  \label{fig:tasa}
+\end{figure}
+
+En las 42 corridas del diseño original, el AUC de validación no predice el de prueba (Spearman $\rho = -0{,}30$,
+$p = 0{,}06$). Toda la variabilidad en prueba se concentra en tres crisis de chb03 (chb03\_34 a chb03\_36): las otras 11
+las reconocen bien todas las corridas.
+
+\subsection{Evaluación clínica y comparación final}
+
+El protocolo eligió AdamW con $\eta = 3\times10^{-4}$, semilla 0, que en prueba resultó una de las peores corridas
+(AUC 0,872). Se informa igual: cambiar de modelo después de ver la prueba sesgaría la estimación. En chb10 detecta las 7
+crisis con 0,42 FA/h; en chb03 detecta 4 de 7, con 2,6 FA/h. La Tabla~\ref{tab:final} lo compara con los modelos
+convexos en la misma partición.
+
+\begin{table}[ht]
+\centering
+\caption{Partición fija, prueba en chb03 y chb10 (14 crisis, 87,8~h sin crisis). Suavizado de 12~s y umbral de
+Neyman-Pearson con $\alpha = 10^{-3}$ calculado en chb01. Sens. a $10^{-3}$: sensibilidad por ventana con una tasa de
+falsos positivos de $10^{-3}$.}
+\label{tab:final}
+\small
+\begin{tabular}{lcccccc}
+\toprule
+Modelo & AUC & Sens. a $10^{-3}$ & Especificidad & Crisis & FA/h & Latencia [s] \\
+\midrule
+Logística sin calibrar  & 0,799 & 0,00 & 0,9849 & 5/14 & 3,26 & 14,0 \\
+SVM lineal sin calibrar & 0,798 & 0,00 & 0,9865 & 7/14 & 2,94 & 18,0 \\
+Logística calibrada     & \textbf{0,934} & 0,02 & 0,9941 & 7/14 & 1,22 & 26,0 \\
+SVM lineal calibrado    & 0,930 & 0,02 & 0,9946 & 6/14 & \textbf{1,00} & 24,5 \\
+CNN (AdamW)             & 0,872 & \textbf{0,54} & \textbf{0,9964} & \textbf{11/14} & 1,36 & \textbf{11,0} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+La logística calibrada tiene mayor AUC, pero la CNN detecta 11 crisis contra 7, con falsas alarmas parecidas y menos de
+la mitad de latencia. La Figura~\ref{fig:roc} explica la contradicción: en escala logarítmica, con una tasa de falsos
+positivos de $10^{-3}$ la CNN detecta el 54~\% de las ventanas ictales y la logística, el 2~\%. El AUC de la CNN baja por
+la zona de más de 10~\% de falsos positivos (90 ventanas falsas por hora), que no tiene uso clínico.
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.95\textwidth]{etapa4/roc_cnn_vs_convexos.png}
+  \caption{Curvas ROC en prueba de la CNN y de los modelos convexos. Izquierda: ejes lineales. Derecha: eje horizontal
+           logarítmico; la línea punteada marca una tasa de falsos positivos de $10^{-3}$.}
+  \label{fig:roc}
+\end{figure}
+
+Variando $\alpha$ se obtiene la curva clínica de crisis detectadas contra falsas alarmas por hora
+(Tabla~\ref{tab:alfa} y Figura~\ref{fig:sens_fa}). La CNN domina a la logística en toda la zona de pocas falsas
+alarmas: con $\alpha = 10^{-4}$ detecta 8 de 14 crisis sin ninguna falsa alarma en 88~h, y con $\alpha = 3\times10^{-4}$,
+10 de 14 con 0,19 FA/h (una cada 5~h). Detectar el 100~\% de las crisis cuesta 15 FA/h con la CNN y 12 con la logística.
+
+\begin{table}[ht]
+\centering
+\caption{Barrido del nivel $\alpha$ del umbral de Neyman-Pearson en prueba. Crisis detectadas de 14, falsas alarmas por
+hora y latencia mediana.}
+\label{tab:alfa}
+\small
+\begin{tabular}{ccccccc}
+\toprule
+ & \multicolumn{3}{c}{CNN (AdamW)} & \multicolumn{3}{c}{Logística calibrada} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+$\alpha$ & Crisis & FA/h & Lat. [s] & Crisis & FA/h & Lat. [s] \\
+\midrule
+$10^{-4}$        & 8  & 0,00  & 31,0 & 5  & 0,43  & 34,0 \\
+$3\times10^{-4}$ & 10 & 0,19  & 19,5 & 6  & 0,54  & 35,0 \\
+$10^{-3}$        & 11 & 1,36  & 11,0 & 7  & 1,22  & 26,0 \\
+$3\times10^{-3}$ & 13 & 3,71  & 10,0 & 10 & 3,94  & 17,5 \\
+$3\times10^{-2}$ & 14 & 15,23 & 5,0  & 14 & 22,17 & 10,0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=0.7\textwidth]{etapa4/sensibilidad_vs_falsas_alarmas.png}
+  \caption{Sensibilidad por evento contra falsas alarmas por hora en prueba, variando $\alpha$.}
+  \label{fig:sens_fa}
+\end{figure}
+
+% =====================================================================================================
+\section{Discusión}
+
+\paragraph{El modelo de la señal sirvió.} Los datos confirmaron las tres predicciones del modelo~\eqref{eq:modelo}: la
+crisis suma potencia, la banda depende del paciente y el nivel basal es un término aditivo en escala logarítmica. De ahí
+sale la mejora más grande del trabajo, una calibración de una línea. Pero el modelo describe una descarga estacionaria,
+y las crisis reales evolucionan. Las tres crisis de chb03 que la CNN no detecta tienen un aumento de potencia
+\emph{mayor} que las detectadas, y la logística sí les da puntajes altos: la red aprendió de 13 crisis de otros tres
+pacientes una forma espectro-temporal más específica que ``sube la potencia'', y esas crisis no la tienen.
+
+\paragraph{Convexidad y semillas.} En el problema convexo una corrida alcanza. En la CNN, con el mismo optimizador y la
+misma tasa, el AUC de prueba de AdamW va de 0,873 a 0,960 según la semilla. Comparar optimizadores con una corrida de cada
+uno habría dado cualquier orden. Con 5 semillas el menor valor $p$ posible del test de Mann-Whitney es 0,008, así que la
+potencia estadística es limitada.
+
+\paragraph{La tasa pesa más que el algoritmo.} La primera lectura de la comparativa coincidía con \textcite{wilson2017}:
+SGD generaliza mejor que los métodos adaptativos. El experimento con la tasa alta muestra que esa ventaja era, sobre todo,
+de la tasa. Una explicación compatible, que este trabajo no verificó, es que el ruido de los pasos grandes evita mínimos
+angostos que dependen de detalles de los pacientes de entrenamiento.
+
+\paragraph{Qué métrica usar.} El AUC promedia toda la curva ROC con el mismo peso, y casi toda esa curva corresponde a
+decenas o cientos de falsas alarmas por hora. Con 900 ventanas por hora, la zona útil es una tasa de falsos positivos de
+$10^{-3}$ o menos. Ahí hay que medir: sensibilidad con una tasa fija de falsos positivos, AUC parcial o la curva de
+crisis detectadas contra falsas alarmas por hora. La exactitud es todavía peor: un detector que nunca avisa acierta el
+99,6~\% de las ventanas. Como referencia, los detectores \emph{específicos por paciente} sobre CHB-MIT reportan del orden
+de 96~\% de crisis detectadas con unas 2 falsas alarmas por día \parencite{shoeb2009}; detectar en pacientes nuevos, sin
+datos etiquetados de ellos, es un problema bastante más difícil.
+
+\subsection{Limitaciones}
+
+\begin{enumerate}
+  \item \textbf{Bonn no identifica pacientes} y sus segmentos se eligieron sin artefactos: el 97--98~\% de exactitud es
+        optimista y no mide generalización a pacientes nuevos.
+  \item \textbf{Pocos pacientes.} Se usaron 6 de los 23 pacientes de CHB-MIT, todos niños. La evaluación final descansa
+        en 2 pacientes y 14 crisis: 11/14 es compatible con una sensibilidad real de 0,49 a 0,95 (intervalo exacto de
+        Clopper-Pearson del 95~\%). Las diferencias entre optimizadores dependen de 3 crisis de un paciente.
+  \item \textbf{Un solo paciente de validación.} Por costo de cómputo, la CNN usó una partición fija. La validación quedó
+        saturada y no sirvió para elegir la tasa ni el modelo final.
+  \item \textbf{Análisis a posteriori.} El análisis por crisis y el experimento con la tasa alta se diseñaron mirando la
+        prueba: son hipótesis a confirmar con otros pacientes.
+  \item \textbf{La calibración usa el registro completo} del paciente de prueba, incluido el futuro. Un sistema en línea
+        tendría que usar las primeras horas o una mediana móvil.
+  \item \textbf{El umbral no se transfiere bien entre pacientes.} Neyman-Pearson garantiza la tasa de falsos positivos solo
+        si la distribución del puntaje sin crisis no cambia; en chb03 la tasa real fue siete veces mayor que $\alpha$.
+  \item \textbf{Cómputo limitado.} Sin GPU, la red es chica, se entrena 30 épocas y no se exploraron otros
+        hiperparámetros ni arquitecturas.
+\end{enumerate}
+
+\subsection{Trabajo futuro}
+
+Validación cruzada por paciente también para la CNN (unas 14~h de CPU o menos de una hora con GPU); más pacientes y otra
+base para medir generalización entre centros; calibración y umbral en línea a partir de la primera hora de registro;
+elegir hiperparámetros por la sensibilidad a una tasa fija de falsos positivos en lugar del AUC; y combinar la CNN con
+la logística calibrada, que puntúa alto justamente las crisis que la red no ve.
+
+% =====================================================================================================
+\section{Conclusiones}
+
+\begin{enumerate}
+  \item La crisis epiléptica tiene una firma espectral clara, un aumento de potencia de uno a dos órdenes de magnitud en
+        una banda que depende del paciente. Con atributos de Fourier, un modelo lineal ya separa bien las crisis típicas.
+  \item Un modelo matemático simple de la señal justifica una calibración por paciente sin etiquetas que sube el AUC de
+        0,80 a 0,93 en pacientes nuevos.
+  \item El umbral de Neyman-Pearson, una optimización con restricción resuelta con un multiplicador de Lagrange, es la
+        herramienta adecuada para fijar el punto de operación con clases tan desbalanceadas: reduce las falsas alarmas
+        diez veces respecto del umbral natural.
+  \item La CNN es el mejor detector en la zona clínicamente útil: con una falsa alarma cada 5~h detecta 10 de 14 crisis,
+        contra 6 de la regresión logística con casi el triple de falsas alarmas, aunque su AUC es menor.
+  \item En la comparativa de optimizadores, la tasa de aprendizaje pesó más que el algoritmo; para confirmarlo hace falta
+        validación cruzada por paciente.
+  \item Un detector de crisis debe evaluarse por cuántas crisis detecta, con cuántas falsas alarmas por hora y con qué
+        demora, en pacientes que el modelo no vio.
+\end{enumerate}
+
+\paragraph{Material complementario.} El informe completo (desarrollo matemático, análisis exploratorio, tablas por
+paciente y reproducibilidad), los notebooks y los scripts acompañan este artículo en el repositorio del trabajo.
+
+\printbibliography[title={Referencias}]
+
+\end{document}

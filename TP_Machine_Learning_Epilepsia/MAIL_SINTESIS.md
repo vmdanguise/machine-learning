@@ -46,7 +46,7 @@ Uso dos bases públicas:
 
 Como trabajo futuro propongo validación cruzada por paciente para la red, sumar más pacientes y calibrar el umbral en línea.
 
-El trabajo incluye el informe en LaTeX, cuatro notebooks (uno por etapa), los scripts de descarga, preprocesamiento y entrenamiento, y todos los resultados. Se puede reproducir completo con las instrucciones del README.
+El entregable es el artículo en formato paper (`paper/Paper_TP_Epilepsia.pdf`, 9 páginas), con las secciones que pide la consigna. Lo acompañan el informe completo en LaTeX como material complementario, una presentación de 15 diapositivas, cuatro notebooks (uno por etapa), los scripts de descarga, preprocesamiento y entrenamiento, y todos los resultados. Se puede reproducir completo con las instrucciones del README.
 
 Quedo a disposición para cualquier consulta.
 

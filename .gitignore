@@ -34,6 +34,17 @@ __pycache__/
 **/informe/capitulos/*.aux
 TP_Machine_Learning_Epilepsia/informe/main.pdf
 
+# Auxiliares del paper (el PDF final Paper_TP_Epilepsia.pdf sí se versiona)
+**/paper/*.aux
+**/paper/*.log
+**/paper/*.bbl
+**/paper/*.bcf
+**/paper/*.blg
+**/paper/*.run.xml
+**/paper/*.out
+**/paper/*.synctex.gz
+TP_Machine_Learning_Epilepsia/paper/paper.pdf
+
 # Respaldos
 _backup*/
 *.bak_*
