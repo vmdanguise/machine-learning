@@ -27,6 +27,7 @@ resultados/etapaN/     figuras, tablas CSV y metadatos de cada etapa
 paper/                 artículo entregable en LaTeX y PDF (Paper_TP_Epilepsia.pdf)
 informe/               informe completo en LaTeX y PDF (Informe_Final_TP_Epilepsia.pdf), material complementario
 presentacion/          presentación de 15 diapositivas y el script que la genera
+video/                 video de 3 minutos con la red detectando crisis en vivo y el script que lo genera
 ```
 
 ## Entregable
@@ -86,6 +87,15 @@ para Overleaf hay que subir el proyecto con las carpetas `paper/` e `informe/`.
 
 `python presentacion\generar_presentacion.py` (requiere `python-pptx`) genera
 `presentacion/Presentacion_TP_Epilepsia.pptx`, con notas del orador en cada diapositiva.
+
+## Video
+
+[`video/Video_TP_Epilepsia.mp4`](video/Video_TP_Epilepsia.mp4) (3 minutos, 1080p) muestra el EEG en tiempo real:
+primero un voluntario sano contra una crisis (Bonn), lado a lado, y después tres registros de prueba de CHB-MIT con
+el puntaje real de la CNN final: una crisis detectada (chb03_01), un artefacto descartado (chb10_20) y una crisis que
+no detecta (chb03_34). Los EEG y los puntajes son reales; los pacientes son una animación ilustrativa.
+Se regenera con `.\.venv\Scripts\python video\generar_video_comparativo.py` (requiere ffmpeg y los datos en
+`datos/`, unos 15 minutos).
 
 ## Informe
 
