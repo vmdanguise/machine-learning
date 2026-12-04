@@ -90,12 +90,16 @@ para Overleaf hay que subir el proyecto con las carpetas `paper/` e `informe/`.
 
 ## Video
 
-[`video/Video_TP_Epilepsia.mp4`](video/Video_TP_Epilepsia.mp4) (3 minutos, 1080p) muestra el EEG en tiempo real:
-primero un voluntario sano contra una crisis (Bonn), lado a lado, y después tres registros de prueba de CHB-MIT con
-el puntaje real de la CNN final: una crisis detectada (chb03_01), un artefacto descartado (chb10_20) y una crisis que
-no detecta (chb03_34). Los EEG y los puntajes son reales; los pacientes son una animación ilustrativa.
-Se regenera con `.\.venv\Scripts\python video\generar_video_comparativo.py` (requiere ffmpeg y los datos en
-`datos/`, unos 15 minutos).
+[`video/Video_TP_Epilepsia.mp4`](video/Video_TP_Epilepsia.mp4) (3:28, 1080p) tiene voz en off en español
+rioplatense, subtítulos y música ambiental sintetizada. Recorre las bases de datos y la partición por paciente, el EEG
+sano contra la crisis (Bonn), la arquitectura de la CNN, el entrenamiento y la comparativa de optimizadores. Después
+muestra tres registros de prueba de CHB-MIT en tiempo real con el puntaje de la CNN final: una crisis detectada
+(chb03_01), un artefacto descartado (chb10_20) y una crisis no detectada (chb03_34). Cierra con la curva ROC, la matriz
+de confusión y la comparativa con los modelos convexos. Los EEG, los puntajes y las métricas son reales; los pacientes
+son una animación ilustrativa.
+
+Se regenera con `.\.venv\Scripts\python video\generar_video_comparativo.py`. Requiere ffmpeg, los datos en `datos/`,
+`edge-tts` (voz, necesita internet) y unos 20 minutos. El guion está en `video/narracion.py`.
 
 ## Informe
 
