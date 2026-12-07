@@ -35,7 +35,7 @@ def units(book):
 
 def pdf_path(book, cap):
     d = ROOT / f"{book}_traduccion" / "05_pdf_capitulos"
-    return d / (f"{cap}.pdf" if book == "BENGIO" else f"{book}_cap{cap}_es.pdf")
+    return d / f"{book}_cap{cap}_es.pdf"
 
 
 def usage(book):

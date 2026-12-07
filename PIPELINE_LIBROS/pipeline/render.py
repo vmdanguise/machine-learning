@@ -2,7 +2,7 @@
 (Derivado de BENGIO_traduccion/pipeline/render.py; agrega notas al margen, bloques de codigo, citas/notas y
 etiquetas de figura con guion.)
 
-Uso: $env:BOOK="X"; python render.py 01   -> <LIBRO>_traduccion/05_pdf_capitulos/01.pdf (+ 04_html/01.html)
+Uso: $env:BOOK="X"; python render.py 01   -> <LIBRO>_traduccion/05_pdf_capitulos/<LIBRO>_cap01_es.pdf (+ 04_html/<LIBRO>_cap01_es.html)
 """
 import base64
 import html

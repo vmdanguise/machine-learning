@@ -1,6 +1,10 @@
-# Libros (copyright): PDF originales y traducciones
+# Libros: los PDF originales (copyright) no se versionan; de las traducciones
+# solo se suben los capitulos finales <LIBRO>_capNN_es.pdf
 /*.pdf
-*_traduccion/
+/*_traduccion/*
+!/*_traduccion/05_pdf_capitulos/
+/*_traduccion/05_pdf_capitulos/*
+!/*_traduccion/05_pdf_capitulos/*_cap*_es.pdf
 PIPELINE_LIBROS/pipeline/data/
 
 # Archivos comprimidos

@@ -107,7 +107,7 @@ def book_info(book):
     if book == "BENGIO":
         w = ROOT / "BENGIO_traduccion"
         units = [u for u in load_bengio_units() if re.fullmatch(r"\d\d", u[0])]
-        return w, units, (lambda uid: w / "04_html" / f"{uid}.html"), (lambda uid: w / "05_pdf_capitulos" / f"{uid}.pdf")
+        return w, units, (lambda uid: w / "04_html" / f"{uid}.html"), (lambda uid: w / "05_pdf_capitulos" / f"BENGIO_cap{uid}_es.pdf")
     b = BOOKS[book]
     w = ROOT / b["work"]
     return (w, b["units"], (lambda uid: w / "04_html" / f"{book}_cap{uid}_es.html"),
