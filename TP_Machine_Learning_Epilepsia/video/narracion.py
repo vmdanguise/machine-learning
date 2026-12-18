@@ -56,6 +56,15 @@ GUION = {
     "comparativa": [
         (None, "Contra los modelos convexos: 11 crisis contra 7, con la mitad de latencia."),
         (None, "Una red chica ya puede asistir al monitoreo de la epilepsia.")],
+    # Los tiempos coinciden con AnexoDatos.ENTRADAS: cada frase entra con su figura.
+    "anexo": [
+        (0.7, "Los 6 pacientes van a tres grupos que nunca se mezclan."),
+        (4.5, "Una de cada 300 ventanas tiene crisis."),
+        (8.0, "La crisis en el EEG crudo: 40 segundos dentro de una hora."),
+        (12.4, "Lo que ve la red: la potencia sube cerca de los 10 Hz."),
+        (16.4, "Las 34 crisis duran 73 segundos de mediana."),
+        (20.5, "Con un umbral de amplitud solo se detecta el 34 %."),
+        (25.0, "En Bonn la crisis es diez veces más grande que el EEG sano.")],
 }
 
 

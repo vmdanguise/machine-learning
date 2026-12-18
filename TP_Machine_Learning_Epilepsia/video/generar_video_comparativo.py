@@ -1,14 +1,18 @@
-"""Video del TP (unos 3 minutos): EEG en vivo, paciente animado y la CNN decidiendo en tiempo real.
+"""Video del TP (unos 4 minutos): EEG en vivo, paciente animado y la CNN decidiendo en tiempo real.
 
-Escenas: portada, EEG sano contra crisis lado a lado (Bonn), cómo decide la red, tres casos reales del conjunto
-de prueba de CHB-MIT (una crisis detectada, un artefacto descartado y una crisis que se le escapa) y resultados.
+Escenas: portada, los datos, el anexo con las figuras de docs/, EEG sano contra crisis lado a lado (Bonn), cómo
+decide la red, tres casos reales del conjunto de prueba de CHB-MIT (una crisis detectada, un artefacto descartado
+y una crisis que se le escapa) y resultados.
 Los EEG y los puntajes son reales (modelo final AdamW_lr0.0003_s0, umbral de Neyman-Pearson con alfa = 1e-3
 fijado en validación). El paciente es una animación ilustrativa, no un video real.
 
 Uso, desde la carpeta del proyecto:
-    .venv\\Scripts\\python video\\generar_video_comparativo.py            genera video/Video_TP_Epilepsia.mp4
-    .venv\\Scripts\\python video\\generar_video_comparativo.py --muestras  guarda cuadros sueltos para revisar
-Requiere ffmpeg en el PATH y los datos en datos/ (Bonn, CHB-MIT y chbmit_proc).
+    .venv\\Scripts\\python video\\generar_video_comparativo.py              genera video/Video_TP_Epilepsia.mp4
+    .venv\\Scripts\\python video\\generar_video_comparativo.py --muestras   guarda cuadros sueltos para revisar
+    .venv\\Scripts\\python video\\generar_video_comparativo.py --solo-audio rehace la voz y la música sobre el
+                                                                           video ya generado (no redibuja)
+Requiere ffmpeg en el PATH, los datos en datos/ (Bonn, CHB-MIT y chbmit_proc) y las figuras de docs/figuras/
+(se generan con scripts/generar_docs_datos.py).
 """
 import subprocess
 import sys
@@ -1037,6 +1041,7 @@ def armar_escenas():
     return [
         Portada(x_fondo, 340),
         Datos(),
+        AnexoDatos(),
         SanoVsCrisis(),
         ComoDecide(x_demo, tau),
         Entrenamiento(),
@@ -1061,6 +1066,76 @@ def armar_escenas():
         MatrizConfusion(prueba, float(np.log(tau / (100 - tau)))),
         Comparativa(x_fondo, 340),
     ]
+
+
+class AnexoDatos(Escena):
+    """Anexo: las figuras de docs/ sobre los conjuntos de datos, una por vez."""
+    clave = "anexo"
+    dur_fija = True
+
+    FIGURAS = [
+        ("01_particion_por_paciente.png", "Partición por paciente",
+         "3 conjuntos disjuntos: ningún paciente se repite", AZUL),
+        ("02_desbalance_de_clases.png", "Desbalance de clases",
+         "1 ventana ictal cada 211 a 394 · 0,355 % del total", AMARILLO),
+        ("03_senal_y_bandas.png", "La crisis en el EEG crudo",
+         "18 canales · 40 s de crisis dentro de 1 h de registro", ROJO),
+        ("04_entrada_de_la_cnn.png", "Lo que entra a la red",
+         "Tensor 18 × 40 × 7 · el salto ictal es máximo en 10 Hz", VERDE),
+        ("05_duracion_de_crisis.png", "Duración de las crisis",
+         "34 crisis · mediana 73 s · unas 21 ventanas por evento", AZUL),
+        ("06_amplitud_y_artefactos.png", "Amplitud y artefactos",
+         "Un umbral de amplitud solo detecta el 34 % de las ventanas", AMARILLO),
+        ("07_bonn_sets.png", "Los cinco sets de Bonn",
+         "La crisis llega a ±1.765 µV: diez veces el EEG sano", VERDE),
+    ]
+    # Cada figura entra cuando arranca su frase (ver GUION["anexo"] en narracion.py).
+    ENTRADAS = [0.7, 4.5, 8.0, 12.4, 16.4, 20.5, 25.0]
+
+    def __init__(self):
+        super().__init__()
+        self.dur = self.ENTRADAS[-1] + 4.8
+        self.fig = fig = nueva_figura()
+        self.titulo = fig.text(0.5, 0.955, "", ha="center", fontsize=34, fontweight="bold")
+        # El subtítulo de la voz vive en y=0.028, así que el pie va arriba del marco.
+        self.pie = fig.text(0.5, 0.886, "", ha="center", fontsize=19, color=TENUE)
+        self.marco = FancyBboxPatch((0.035, 0.1), 0.93, 0.765, transform=fig.transFigure,
+                                    boxstyle="round,pad=0,rounding_size=0.012", fc=PANEL, ec=GRILLA, lw=2, zorder=-1)
+        fig.patches.append(self.marco)
+        self.ax = ax = fig.add_axes([0.045, 0.11, 0.91, 0.745])
+        ax.axis("off")
+        docs = RAIZ / "docs" / "figuras"
+        faltan = [n for n, _, _, _ in self.FIGURAS if not (docs / n).exists()]
+        if faltan:
+            raise SystemExit(f"Faltan figuras en {docs}: {', '.join(faltan)}\n"
+                             "Generalas con: python scripts/generar_docs_datos.py .")
+        self.imgs = [plt.imread(docs / n) for n, _, _, _ in self.FIGURAS]
+        self.im = ax.imshow(self.imgs[0])
+        ax.set_anchor("C")
+        self.actual = -1
+        self.contador = fig.text(0.955, 0.945, "", ha="right", fontsize=17, color=TENUE, va="center")
+
+    def cuadro(self, t):
+        k = max(0, sum(1 for e in self.ENTRADAS if t >= e) - 1)
+        if k != self.actual:
+            nombre, titulo, pie, color = self.FIGURAS[k]
+            self.im.set_data(self.imgs[k])
+            self.im.set_extent((0, self.imgs[k].shape[1], self.imgs[k].shape[0], 0))
+            self.ax.set_xlim(0, self.imgs[k].shape[1])
+            self.ax.set_ylim(self.imgs[k].shape[0], 0)
+            self.ax.set_aspect("equal")
+            self.titulo.set_text(titulo)
+            self.titulo.set_color(color)
+            self.pie.set_text(pie)
+            self.marco.set_edgecolor(color)
+            self.contador.set_text(f"{k + 1} / {len(self.FIGURAS)}")
+            self.actual = k
+        # Fundido corto en cada cambio de figura, para que no salte.
+        a = aparecer(t, self.ENTRADAS[k], 0.35)
+        self.im.set_alpha(a)
+        self.titulo.set_alpha(a)
+        self.pie.set_alpha(a)
+        self.contador.set_alpha(a)
 
 
 def nota(m):
