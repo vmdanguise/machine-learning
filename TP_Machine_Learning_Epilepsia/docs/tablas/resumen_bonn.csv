@@ -1,0 +1,6 @@
+﻿set,descripcion,segmentos,muestras,amplitud_max_uV
+Z,"sano, ojos abiertos",100,4097,190.0
+O,"sano, ojos cerrados",100,4097,225.0
+N,"interictal, hemisferio opuesto",100,4097,226.0
+F,"interictal, zona epileptógena",100,4097,123.0
+S,crisis,100,4097,1765.0
